@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kicks AR - Universal Try-On</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    <style>
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background-color: #000; font-family: sans-serif; }
+        #ar-container { width: 100vw; height: 100vh; position: relative; }
+        /* Camera background feed */
+        video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; }
+        /* 3D Overlay Graphic layer */
+        canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
+        .hud {
+            position: absolute; top: 20px; left: 20px; z-index: 10; color: white;
+            background: rgba(0, 0, 0, 0.85); padding: 12px 20px; border-radius: 8px;
+            border: 1px solid #333; font-size: 13px;
+        }
+        .instructions {
+            position: absolute; bottom: 40px; left: 50%; transform: translateX(-50%);
+            z-index: 10; color: white; background: rgba(0,0,0,0.7);
+            padding: 10px 20px; border-radius: 20px; font-size: 14px; text-align: center;
+            border: 1px solid #444; width: 80%; max-width: 300px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ar-container">
+        <video id="webcam" autoplay playsinline muted></video>
+        <canvas id="ar-canvas"></canvas>
+    </div>
+
+    <div class="hud">
+        <strong style="color: #00ff88;">KICKS AR v3.0</strong>
+        <div id="status-text" style="font-size: 11px; margin-top: 4px; color: #ffaa00;">● Initializing Camera...</div>
+    </div>
+
+    <div class="instructions">Point camera at your foot & manual align 👟</div>
+
+    <script>
+        let scene, camera, renderer, shoeModel;
+        const video = document.getElementById('webcam');
+        const canvas = document.getElementById('ar-canvas');
+        const statusText = document.getElementById('status-text');
+
+        // 1. Native Camera Stream Setup (Works on EVERY mobile browser)
+        async function initCamera() {
+            const constraints = {
+                video: { facingMode: "environment" }, // Forces back camera
+                audio: false
+            };
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia(constraints);
+                video.srcObject = stream;
+            } catch (err) {
+                console.warn("Direct environment mode failed, falling back to basic camera...");
+                try {
+                    const fallbackStream = await navigator.mediaDevices.getUserMedia({ video: true });
+                    video.srcObject = fallbackStream;
+                } catch(e) {
+                    statusText.innerText = "❌ Camera Permission Denied!";
+                    statusText.style.color = "#ff0033";
+                    return Promise.reject();
+                }
+            }
+            return new Promise((resolve) => video.onloadedmetadata = () => resolve());
+        }
+
+        // 2. Three.js Overlay Pipeline
+        function init3D() {
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 0, 5); // Position camera looking at center
+
+            // Lights
+            const ambient = new THREE.AmbientLight(0xffffff, 2.0);
+            scene.add(ambient);
+            const directional = new THREE.DirectionalLight(0xffffff, 1.5);
+            directional.position.set(2, 5, 3);
+            scene.add(directional);
+
+            // Renderer with transparency enabled to see the video underneath
+            renderer = new THREE.WebGLRenderer({ canvas: canvas, alpha: true, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+            // Load .glb Model using Relative Path
+            statusText.innerText = "● Loading 3D Shoe Asset...";
+            const loader = new THREE.GLTFLoader();
+            
+            loader.load('./shoes.glb', function(gltf) {
+                shoeModel = gltf.scene;
+                
+                // Normal scale & positioning alignment overlay
+                shoeModel.scale.set(1.5, 1.5, 1.5);
+                shoeModel.position.set(0, -0.8, 0); 
+                
+                scene.add(shoeModel);
+                
+                statusText.innerText = "● AR Try-On Live!";
+                statusText.style.color = "#00ff88";
+            }, function(xhr) {
+                if(xhr.total > 0) {
+                    let pct = Math.round((xhr.loaded / xhr.total) * 100);
+                    statusText.innerText = `● Loading Model: ${pct}%`;
+                }
+            }, function(error) {
+                console.error(error);
+                statusText.innerText = "❌ Model Rendering Timeout (Check File)";
+                statusText.style.color = "#ff3333";
+            });
+
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            // Slow rotation for interactive visual showcase over foot camera
+            if(shoeModel) {
+                shoeModel.rotation.y += 0.008;
+            }
+            
+            renderer.render(scene, camera);
+        }
+
+        async function main() {
+            try {
+                await initCamera();
+                init3D();
+            } catch(e) {
+                console.log("Initialization stopped.");
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', main);
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
